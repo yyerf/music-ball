@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Beat‑Synced Bounce</title>
+  <!-- Meyda for advanced audio feature extraction -->
+  <script src="https://cdn.jsdelivr.net/npm/meyda/dist/web/meyda.min.js"></script>
+  <style>
+    :root{
+      --bg:#0b1020;--ink:#e6f0ff;--muted:#8fa3c6;--brand:#6aa1ff;--accent:#9d79ff;--good:#00d084;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0; font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+      background: radial-gradient(1200px 600px at 10% 10%,#111a36 0%,#0b1020 60%) no-repeat fixed;
+      color:var(--ink);
+      display:grid; grid-template-rows:auto 1fr auto; gap:16px; min-height:100vh;
+    }
+    header{padding:20px 16px 0;}
+    .title{font-size:clamp(20px,3vw,28px); font-weight:700; letter-spacing:.2px}
+    .subtitle{color:var(--muted); font-size:14px; margin-top:4px}
+
+    .panel{background:#0f1730; border:1px solid #1b2a55; border-radius:16px; box-shadow:0 20px 50px rgba(0,0,0,.35);
+      padding:16px; display:flex; flex-wrap:wrap; align-items:center; gap:12px}
+    .panel label{font-size:12px; color:var(--muted)}
+    .panel .row{display:flex; align-items:center; gap:10px; flex-wrap:wrap}
+    input[type="range"]{width:160px}
+    input[type="number"]{width:84px; padding:6px 8px; border-radius:10px; border:1px solid #263a72; background:#0a1230; color:var(--ink)}
+    .btn{border:0; background:linear-gradient(135deg,var(--brand),var(--accent)); color:#fff; padding:10px 14px; border-radius:12px; font-weight:600; cursor:pointer}
+    .btn.ghost{background:transparent; border:1px solid #2a3f7a; color:var(--ink)}
+    .btn:disabled{opacity:.5; cursor:not-allowed}
+    .toggle{display:inline-flex; background:#0b1436; border:1px solid #23366f; border-radius:12px; overflow:hidden}
+    .toggle button{padding:8px 12px; background:transparent; color:var(--muted); border:0; cursor:pointer}
+    .toggle button.active{background:#1a2a59; color:#fff}
+
+    main{display:grid; place-items:center; padding:0 16px}
+    .stage{position:relative; width:min(800px,92vw); aspect-ratio:16/9; border-radius:24px;
+    .tile {
+      position: absolute;
+      width: 24px;
+      height: 24px;
+      background: rgba(106,161,255,0.25);
+      border-radius: 8px;
+      border: 1px solid #6aa1ff;
+      pointer-events: none;
+      z-index: 1;
+      transform: translate(-50%, -50%);
+    }
+      background:linear-gradient(180deg,#0e1633 0%,#0a112a 100%); border:1px solid #1a2a58; overflow:hidden}
+
+    .floor{position:absolute; left:0; right:0; bottom:0; height:18%; background:linear-gradient(0deg,rgba(255,255,255,.05),transparent); border-top:1px solid #1e2f60}
+    .ball{position:absolute; width:min(15vmin,120px); aspect-ratio:1; left:50%; translate:-50% 0; bottom:18%;
+      background:radial-gradient(circle at 30% 25%,#ffffff 0 6%, #c7d7ff 6% 20%, #6aa1ff 20% 45%, #3d61b9 45% 100%);
+      border-radius:50%; box-shadow:0 30px 60px rgba(106,161,255,.25), inset 0 -10px 20px rgba(0,0,0,.3);
+      transform-origin:50% 100%;
+    }
+    .ball.hit{
+      animation: bounce .33s cubic-bezier(.2,.9,.3,1.1), squish .18s ease-out;
+    }
+    @keyframes bounce{
+      0%{ transform: translateY(0) scale(1); }
+      30%{ transform: translateY(18%) scale(1.03,0.92); }
+      100%{ transform: translateY(0) scale(1); }
+    }
+    @keyframes squish{ 0%{filter:saturate(1)} 50%{filter:saturate(1.3)} 100%{filter:saturate(1)} }
+
+    .meter{position:absolute; right:14px; top:14px; width:180px; height:56px; border-radius:12px; background:#0a1330; border:1px solid #1e2f60; display:flex; align-items:center; gap:10px; padding:8px}
+    .bar{flex:1; height:8px; background:#0e1a48; border-radius:999px; overflow:hidden}
+    .bar>i{display:block; height:100%; width:0%; background:linear-gradient(90deg,#00d084,#6aa1ff);}
+    .bpmRead{font-weight:700; font-feature-settings:"tnum" on, "ss01" on}
+
+    footer{color:var(--muted); font-size:12px; padding:0 16px 18px}
+    .hidden{display:none !important}
+  </style>
+</head>
+<body>
+  <header>
+    <div class="title">Beat‑Synced Bounce</div>
+    <div class="subtitle">Upload an <strong>audio</strong> <em>or</em> a music <strong>video</strong>. The ball will bounce on the beat — like your example.</div>
+  </header>
+
+  <section class="panel" id="controls">
+    <div class="row">
+      <input id="file" type="file" accept="audio/*,video/mp4,video/webm" />
+      <button id="play" class="btn" disabled>Play</button>
+      <button id="pause" class="btn ghost" disabled>Pause</button>
+    </div>
+
+    <div class="row" aria-label="mode">
+      <label>Mode</label>
+      <div class="toggle" role="tablist">
+        <button id="mode-auto" class="active" role="tab" aria-selected="true">Auto‑detect</button>
+        <button id="mode-bpm" role="tab" aria-selected="false">Fixed BPM</button>
+      </div>
+    </div>
+
+    <div class="row" id="bpmRow" hidden>
+      <label for="bpm">BPM</label>
+      <input id="bpm" type="number" min="40" max="240" step="1" value="120" />
+      <button id="tap" class="btn ghost" title="Tap tempo (press T)">Tap (T)</button>
+    </div>
+
+    <div class="row" id="sensRow">
+      <label for="sens">Sensitivity</label>
+      <input id="sens" type="range" min="1" max="4" step="0.05" value="1.6" />
+      <span id="sensVal" aria-live="polite">1.60×</span>
+    </div>
+  </section>
+
+  <main>
+    <div class="stage" id="stage">
+      <div class="meter">
+        <div class="bar"><i id="energy"></i></div>
+        <div class="bpmRead" id="bpmRead">—</div>
+      </div>
+      <div id="tiles"></div>
+      <div class="ball" id="ball"></div>
+      <div class="floor"></div>
+      <audio id="audio" class="hidden" crossorigin="anonymous"></audio>
+      <video id="video" class="hidden" crossorigin="anonymous" playsinline></video>
+    </div>
+  </main>
+
+  <footer>
+    Tip: If auto‑detect misses beats, lower sensitivity. For perfectly steady bounce, switch to Fixed BPM and set / tap the exact tempo.
+  </footer>
+
+<script>
+  const tilesContainer = () => document.getElementById('tiles');
+(() => {
+  const el = id => document.getElementById(id);
+  const file = el('file'), playBtn = el('play'), pauseBtn = el('pause');
+  const modeAuto = el('mode-auto'), modeBpm = el('mode-bpm');
+  const bpmRow = el('bpmRow'), bpmInput = el('bpm'), tapBtn = el('tap');
+  const sensRow = el('sensRow'), sens = el('sens'), sensVal = el('sensVal');
+  const ball = el('ball'), energyBar = el('energy'), bpmRead = el('bpmRead');
+  const audio = el('audio'), video = el('video');
+
+  let ctx, analyser, sourceNode, rafId, energyAvg = 0, lastBeatTime = 0, mode = 'auto';
+  let fixedBpm = 120, nextBeatTimer = null, tapTimes = [];
+
+  // Ball physics variables
+  let ballX = 50, ballY = 50, ballVX = 0.5, ballVY = 0.7;
+  let floating = true;
+
+  // ML-inspired beat analysis and path
+  let beatTimes = [], analyzed = false, path = [], pathIdx = 0;
+  let meydaAnalyzer = null;
+
+  function initAudioGraph(mediaEl){
+    if(!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+    if(analyser) analyser.disconnect();
+    if(sourceNode) sourceNode.disconnect();
+
+    analyser = ctx.createAnalyser();
+    analyser.fftSize = 2048;
+    analyser.smoothingTimeConstant = 0.6;
+
+    sourceNode = ctx.createMediaElementSource(mediaEl);
+    sourceNode.connect(analyser);
+    analyser.connect(ctx.destination);
+
+    // Meyda advanced feature extraction
+    if (meydaAnalyzer) meydaAnalyzer.stop();
+    meydaAnalyzer = Meyda.createMeydaAnalyzer({
+      audioContext: ctx,
+      source: sourceNode,
+      bufferSize: 2048,
+      featureExtractors: ['rms', 'spectralFlux'],
+      callback: features => {
+        // Use spectral flux for beat detection
+        if (!analyzed && features) {
+          if (!window._fluxHistory) window._fluxHistory = [];
+          window._fluxHistory.push(features.spectralFlux);
+        }
+      }
+    });
+    meydaAnalyzer.start();
+  }
+
+  function loadFile(fileObj){
+    const url = URL.createObjectURL(fileObj);
+    stopAll();
+
+    const isVideo = fileObj.type.startsWith('video');
+    const media = isVideo ? video : audio;
+    (isVideo ? audio : video).classList.add('hidden');
+    media.classList.remove('hidden');
+
+    media.src = url;
+    media.load();
+    initAudioGraph(media);
+
+    media.oncanplay = () => { playBtn.disabled = false; pauseBtn.disabled = false; };
+  }
+
+  function start(){
+    if(!ctx) return;
+    if(ctx.state === 'suspended') ctx.resume();
+    const media = currentMedia();
+    media.play();
+    energyAvg = 0; lastBeatTime = 0;
+    cancelAnimationFrame(rafId);
+    floating = true;
+    analyzed = false;
+    beatTimes = [];
+    path = [];
+    pathIdx = 0;
+    loop();
+    if(mode === 'bpm') scheduleBeats();
+  }
+
+  function pause(){
+    currentMedia().pause();
+    cancelAnimationFrame(rafId);
+    clearTimeout(nextBeatTimer);
+    floating = false;
+  }
+
+  function stopAll(){
+    [audio, video].forEach(m => { try{ m.pause(); m.currentTime = 0; }catch(e){} });
+    cancelAnimationFrame(rafId); clearTimeout(nextBeatTimer);
+    floating = false;
+  }
+
+  function currentMedia(){
+    return !video.classList.contains('hidden') ? video : audio;
+  }
+
+  function loop(){
+    const buf = new Uint8Array(analyser.frequencyBinCount);
+    let beatCount = 0;
+    const draw = () => {
+      analyser.getByteFrequencyData(buf);
+      const sum = buf.reduce((a,b)=>a+b,0);
+      const energy = sum / buf.length / 255; // 0..1
+      energyAvg = energyAvg*0.97 + energy*0.03;
+      const sensitivity = parseFloat(sens.value);
+      const threshold = energyAvg * sensitivity;
+      energyBar.style.width = Math.min(100, energy*100) + '%';
+
+      // Ball floating physics (if not analyzed)
+      if (floating && !analyzed) {
+        ballX += ballVX;
+        ballY += ballVY;
+        if (ballX < 5) { ballX = 5; ballVX *= -1; }
+        if (ballX > 95) { ballX = 95; ballVX *= -1; }
+        if (ballY < 5) { ballY = 5; ballVY *= -1; }
+        if (ballY > 82) { ballY = 82; ballVY *= -1; }
+        ball.style.left = ballX + '%';
+        ball.style.bottom = ballY + '%';
+      }
+
+      const now = ctx.currentTime;
+      const minGap = 60/240; 
+      // Meyda-based beat detection
+      if (!analyzed && window._fluxHistory && window._fluxHistory.length > 10) {
+        // Find peaks in spectral flux using a dynamic threshold
+        let flux = window._fluxHistory;
+        let mean = flux.reduce((a,b)=>a+b,0)/flux.length;
+        let std = Math.sqrt(flux.map(x=>Math.pow(x-mean,2)).reduce((a,b)=>a+b,0)/flux.length);
+        let threshold = mean + std * 1.2;
+        let peaks = [];
+        for (let i = 1; i < flux.length - 1; i++) {
+          if (flux[i] > flux[i-1] && flux[i] > flux[i+1] && flux[i] > threshold) {
+            peaks.push(i * (2048/44100)); // time in seconds
+          }
+        }
+        // Remove peaks that are too close together (< 0.25s apart)
+        let filteredPeaks = [];
+        for (let i=0; i<peaks.length; i++) {
+          if (i === 0 || (peaks[i] - filteredPeaks[filteredPeaks.length-1]) > 0.25) {
+            filteredPeaks.push(peaks[i]);
+          }
+        }
+        if (filteredPeaks.length > 4 && now > 5) {
+          analyzed = true;
+          beatTimes = filteredPeaks;
+          // Calculate intervals
+          let intervals = [];
+          for(let i=1;i<beatTimes.length;i++) intervals.push(beatTimes[i]-beatTimes[i-1]);
+          let avgInterval = intervals.reduce((a,b)=>a+b,0)/intervals.length;
+          // Generate path: random positions for each beat
+          let totalBeats = beatTimes.length;
+          path = [];
+          for(let i=0;i<totalBeats;i++){
+            path.push({
+              x: Math.random()*80+10,
+              y: Math.random()*70+10
+            });
+          }
+          pathIdx = 0;
+          bpmRead.textContent = Math.round(60/avgInterval) + ' BPM (ML)';
+
+          // Draw tiles for path
+          const tiles = tilesContainer();
+          tiles.innerHTML = '';
+          for(let i=0;i<path.length;i++){
+            const tile = document.createElement('div');
+            tile.className = 'tile';
+            tile.style.left = path[i].x + '%';
+            tile.style.bottom = path[i].y + '%';
+            tiles.appendChild(tile);
+          }
+        }
+      }
+
+      // If analyzed, move ball along path on each beat
+      if (analyzed && path.length > 0 && beatTimes.length > 0) {
+        // Sync to beat
+        if (pathIdx < path.length && Math.abs(now - beatTimes[pathIdx]) < 0.05) {
+          ballX = path[pathIdx].x;
+          ballY = path[pathIdx].y;
+          ball.style.left = ballX + '%';
+          ball.style.bottom = ballY + '%';
+          ball.classList.remove('hit');
+          void ball.offsetWidth;
+          ball.classList.add('hit');
+          pathIdx++;
+        }
+      }
+
+      rafId = requestAnimationFrame(draw);
+    };
+    draw();
+  }
+
+  function hit(){
+    // On beat, nudge ball velocity randomly
+    ballVX += (Math.random()-0.5)*0.6;
+    ballVY += (Math.random()-0.5)*0.6;
+    // Clamp velocity
+    ballVX = Math.max(-1.5, Math.min(1.5, ballVX));
+    ballVY = Math.max(-1.5, Math.min(1.5, ballVY));
+    ball.classList.remove('hit');
+    void ball.offsetWidth;
+    ball.classList.add('hit');
+  }
+  ball.addEventListener('animationend', () => ball.classList.remove('hit'));
+
+  function scheduleBeats(){
+    clearTimeout(nextBeatTimer);
+    const interval = 60 / fixedBpm;
+    const tick = () => {
+      if(currentMedia().paused) return;
+      hit();
+      nextBeatTimer = setTimeout(tick, interval*1000);
+    };
+    tick();
+    bpmRead.textContent = Math.round(fixedBpm) + ' BPM';
+  }
+
+  function tap(){
+    const t = performance.now();
+    tapTimes.push(t);
+    if(tapTimes.length > 8) tapTimes.shift();
+    if(tapTimes.length >= 2){
+      const intervals = [];
+      for(let i=1;i<tapTimes.length;i++) intervals.push(tapTimes[i]-tapTimes[i-1]);
+      const avgMs = intervals.reduce((a,b)=>a+b,0)/intervals.length;
+      fixedBpm = Math.max(40, Math.min(240, 60000/avgMs));
+      bpmInput.value = Math.round(fixedBpm);
+      bpmRead.textContent = Math.round(fixedBpm) + ' BPM';
+      if(mode==='bpm' && !currentMedia().paused){ scheduleBeats(); }
+      hit();
+    }
+  }
+
+  file.addEventListener('change', e => {
+    const f = e.target.files?.[0];
+    if(!f) return;
+    loadFile(f);
+  });
+  playBtn.addEventListener('click', start);
+  pauseBtn.addEventListener('click', pause);
+
+  function setMode(m){
+    mode = m;
+    modeAuto.classList.toggle('active', m==='auto');
+    modeBpm.classList.toggle('active', m==='bpm');
+    bpmRow.hidden = m!=='bpm';
+    sensRow.hidden = m!=='auto';
+    bpmRead.textContent = m==='bpm' ? (Math.round(fixedBpm)+' BPM') : '—';
+    cancelAnimationFrame(rafId); clearTimeout(nextBeatTimer);
+    floating = true;
+    if(!currentMedia().paused){ loop(); if(m==='bpm') scheduleBeats(); }
+  }
+  modeAuto.addEventListener('click',()=>setMode('auto'));
+  modeBpm.addEventListener('click',()=>setMode('bpm'));
+
+  sens.addEventListener('input',()=>{ sensVal.textContent = parseFloat(sens.value).toFixed(2)+"×"; });
+
+  bpmInput.addEventListener('input', e => {
+    fixedBpm = parseFloat(e.target.value)||120;
+    bpmRead.textContent = Math.round(fixedBpm) + ' BPM';
+    if(mode==='bpm' && !currentMedia().paused){ scheduleBeats(); }
+  });
+  tapBtn.addEventListener('click', tap);
+  window.addEventListener('keydown', e => { if(e.key.toLowerCase()==='t') tap(); });
+})();
+</script>
+</body>
+</html>
